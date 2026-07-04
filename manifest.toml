@@ -1,0 +1,6 @@
+# sample settings for bin/manifest
+# root is taken from --root, or $HOME when the flag is absent
+algorithm = "sha256"
+
+# directory names and glob patterns skipped during a scan
+exclude = [".cache", "*.tmp", "Downloads", ".local/share/Trash"]
