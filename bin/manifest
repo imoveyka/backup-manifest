@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# backup manifest: generate and verify checksum manifests for a home directory.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$SCRIPT_DIR/../lib"
+
+# shellcheck source=../lib/config.sh
+. "$LIB_DIR/config.sh"
+# shellcheck source=../lib/checksum.sh
+. "$LIB_DIR/checksum.sh"
+# shellcheck source=../lib/report.sh
+. "$LIB_DIR/report.sh"
+
+usage() {
+  cat <<'EOF'
+usage: manifest <generate|verify> [options]
+
+  generate  hash every tracked file and write a manifest
+  verify    recompute hashes and report drift
+
+options:
+  --root DIR       directory to scan (default: $HOME)
+  --config FILE    toml-style config with algorithm and exclude list
+  --manifest FILE  manifest path (default: manifest.<algorithm>)
+  --format FMT     summary format: text, json, csv
+  -h, --help       show this help
+EOF
+}
+
+cmd_generate() {
+  local manifest="$1" format="$2" rel count=0
+  : > "$manifest"
+  while IFS= read -r rel; do
+    printf '%s  %s\n' "$(hash_file "$MANIFEST_ROOT/$rel")" "$rel" >> "$manifest"
+    count=$((count + 1))
+  done < <(collect_files "$MANIFEST_ROOT")
+  report_generate "$format" "$count" "$manifest"
+}
+
+cmd_verify() {
+  local manifest="$1" format="$2" line expected rel actual
+  local ok=0 drift=0 missing=0
+  if [ ! -f "$manifest" ]; then
+    printf 'manifest not found: %s\n' "$manifest" >&2
+    return 2
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    expected="${line%%  *}"
+    rel="${line#*  }"
+    if [ ! -f "$MANIFEST_ROOT/$rel" ]; then
+      missing=$((missing + 1))
+      printf 'missing %s\n' "$rel" >&2
+      continue
+    fi
+    actual="$(hash_file "$MANIFEST_ROOT/$rel")"
+    if [ "$actual" = "$expected" ]; then
+      ok=$((ok + 1))
+    else
+      drift=$((drift + 1))
+      printf 'changed %s\n' "$rel" >&2
+    fi
+  done < "$manifest"
+  report_verify "$format" "$ok" "$drift" "$missing"
+  if [ "$drift" -ne 0 ] || [ "$missing" -ne 0 ]; then
+    return 1
+  fi
+}
+
+main() {
+  local command="${1:-}" root="" config="" manifest="" format="text"
+  if [ -z "$command" ]; then
+    usage >&2
+    return 2
+  fi
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --root) root="${2:-}"; shift 2 ;;
+      --config) config="${2:-}"; shift 2 ;;
+      --manifest) manifest="${2:-}"; shift 2 ;;
+      --format) format="${2:-}"; shift 2 ;;
+      -h|--help) usage; return 0 ;;
+      *) printf 'unknown option: %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  if [ -n "$config" ]; then
+    load_config "$config" || return 2
+  fi
+  if [ -n "$root" ]; then
+    MANIFEST_ROOT="$root"
+  fi
+  if [ ! -d "$MANIFEST_ROOT" ]; then
+    printf 'root is not a directory: %s\n' "$MANIFEST_ROOT" >&2
+    return 2
+  fi
+  if [ -z "$manifest" ]; then
+    manifest="manifest.${MANIFEST_ALGO}"
+  fi
+  case "$command" in
+    generate) cmd_generate "$manifest" "$format" ;;
+    verify) cmd_verify "$manifest" "$format" ;;
+    *)
+      printf 'unknown command: %s\n' "$command" >&2
+      usage >&2
+      return 2
+      ;;
+  esac
+}
+
+main "$@"
