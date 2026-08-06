@@ -9,7 +9,8 @@ at a directory, keep the manifest next to the archive, verify later.
 - walks the root and hashes every regular file with sha256 (or sha1)
 - writes `<digest>  <relative path>` lines, one per file, sorted by path
 - skips directory names and glob patterns listed under `exclude`
-- `verify` recomputes hashes and exits non-zero when files changed or vanished
+- `verify` recomputes hashes and exits 1 when files changed or vanished
+- usage errors exit 2, so a cron wrapper can tell them apart
 - summaries print as text, json, or csv for the nightly log scrape
 
 ## Usage
